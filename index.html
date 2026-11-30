@@ -323,39 +323,52 @@ async function initMap(){
       attribution:"Imagery © Esri, Maxar, Earthstar Geographics"
     }).addTo(map);
 
-    try{
-      const response=await fetch(PA_BOUNDARY_URL);
-      if(!response.ok)throw new Error("Boundary service returned "+response.status);
-      const allStates=await response.json();
-      const paFeature=allStates.features?.find(feature=>String(feature.properties?.STATE||"").padStart(2,"0")==="42"||feature.properties?.NAME==="Pennsylvania");
-      if(!paFeature)throw new Error("Pennsylvania boundary was not found in the GeoJSON");
-      paGeometry=paFeature.geometry;
-      paLayer=L.geoJSON(paFeature,{
-        interactive:false,
-        style:{color:"#ffffff",weight:3,opacity:1,fill:false}
-      }).addTo(map);
-      const bounds=paLayer.getBounds();
-      map.fitBounds(bounds,{padding:[12,12],animate:false});
-      
-      map.setMaxBounds(bounds.pad(0.18));
-      map.on("click",e=>{
-        if(done)return;
-        if(!pointInPA(e.latlng)){
-          $("info").textContent="Keep your pin inside Pennsylvania.";
-          return;
-        }
-        pin=e.latlng;
-        gameLayer.clearLayers();
-        L.circleMarker(pin,{radius:6,color:"#fff",weight:2,fillColor:"#c0392b",fillOpacity:1}).addTo(gameLayer);
-        $("info").textContent="";
-        $("act").disabled=false;
-        $("act").textContent="Confirm guess";
-      });
-    }catch(error){
-      console.error("Could not load Pennsylvania boundary:",error);
-      $("info").textContent="The Pennsylvania outline could not load. Please refresh the page and try again.";
-      throw error;
+    const boundarySources=[
+      PA_BOUNDARY_URL,
+      "https://www.gis.dcnr.pa.gov/agsprod/rest/services/topo/Pubs_Pilot/MapServer/15/query?where=1%3D1&outFields=State&returnGeometry=true&outSR=4326&f=geoJSON",
+      "https://gis.penndot.gov/arcgis/rest/services/paprojects/paprojects/MapServer/26/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&f=geoJSON"
+    ];
+    let paFeature=null,lastBoundaryError=null;
+    for(const url of boundarySources){
+      try{
+        const response=await fetch(url,{cache:"force-cache"});
+        if(!response.ok)throw new Error("Boundary service returned "+response.status);
+        const data=await response.json();
+        paFeature=data.features?.find(feature=>{
+          const props=feature.properties||{};
+          return String(props.STATE||props.State||props.STATE_ID||"").padStart(2,"0")==="42"||
+            props.NAME==="Pennsylvania"||props.STATE_NAME==="Pennsylvania";
+        })||data.features?.[0]||null;
+        if(!paFeature?.geometry)throw new Error("No Pennsylvania boundary geometry in response");
+        break;
+      }catch(error){lastBoundaryError=error;console.warn("Boundary source unavailable; trying backup:",url,error);}
     }
+    if(!paFeature?.geometry){
+      console.error("Could not load Pennsylvania boundary from any source:",lastBoundaryError);
+      $("info").textContent="The Pennsylvania outline is temporarily unavailable. Please try again shortly.";
+      throw lastBoundaryError||new Error("No Pennsylvania boundary source available");
+    }
+    paGeometry=paFeature.geometry;
+    paLayer=L.geoJSON(paFeature,{
+      interactive:false,
+      style:{color:"#ffffff",weight:3,opacity:1,fill:false}
+    }).addTo(map);
+    const bounds=paLayer.getBounds();
+    map.fitBounds(bounds,{padding:[12,12],animate:false});
+    map.setMaxBounds(bounds.pad(0.18));
+    map.on("click",e=>{
+      if(done)return;
+      if(!pointInPA(e.latlng)){
+        $("info").textContent="Keep your pin inside Pennsylvania.";
+        return;
+      }
+      pin=e.latlng;
+      gameLayer.clearLayers();
+      L.circleMarker(pin,{radius:6,color:"#fff",weight:2,fillColor:"#c0392b",fillOpacity:1}).addTo(gameLayer);
+      $("info").textContent="";
+      $("act").disabled=false;
+      $("act").textContent="Confirm guess";
+    });
     gameLayer=L.layerGroup().addTo(map);
     requestAnimationFrame(()=>map.invalidateSize());
   })().catch(error=>{mapReady=null;throw error;});
