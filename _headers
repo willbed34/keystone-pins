@@ -1,0 +1,20 @@
+/
+  Cache-Control: no-cache, no-store, must-revalidate
+/new-jersey
+  Cache-Control: no-cache, no-store, must-revalidate
+/new-jersey/
+  Cache-Control: no-cache, no-store, must-revalidate
+/new-jersey/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+/new-york
+  Cache-Control: no-cache, no-store, must-revalidate
+/new-york/
+  Cache-Control: no-cache, no-store, must-revalidate
+/new-york/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+/colleges
+  Cache-Control: no-cache, no-store, must-revalidate
+/colleges/
+  Cache-Control: no-cache, no-store, must-revalidate
+/colleges/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
