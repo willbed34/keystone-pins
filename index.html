@@ -95,7 +95,7 @@ button:disabled{opacity:.4;cursor:default}
 <a href="/colleges" style="padding:12px 5px;border:1px solid #d6a329;border-radius:10px;background:#173b70;color:#fff;text-decoration:none;font-weight:800;font-size:.9rem">Campus Pins <small style="display:block;font-size:10px;font-weight:500;opacity:.85">Guess the college</small></a>
 </nav>
 </main>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js';"></script>
 <script>
 // Puzzle pool: facts must be human-reviewed before launch. Round order: easy → hard.
 let PZ=[
@@ -313,6 +313,7 @@ async function initMap(){
   if(map){requestAnimationFrame(()=>map.invalidateSize());return;}
   if(mapReady)return mapReady;
   mapReady=(async()=>{
+    if(!window.L)throw new Error("Leaflet map library did not load");
     map=L.map("map",{
       zoomControl:true,scrollWheelZoom:true,doubleClickZoom:true,
       touchZoom:true,dragging:true,boxZoom:false,keyboard:true,
@@ -322,6 +323,12 @@ async function initMap(){
       maxZoom:14,maxNativeZoom:14,
       attribution:"Imagery © Esri, Maxar, Earthstar Geographics"
     }).addTo(map);
+
+    // The aerial map must not depend on a third-party boundary API being available.
+    const fallbackBounds=L.latLngBounds([[39.65,-80.60],[42.30,-74.65]]);
+    map.fitBounds(fallbackBounds,{padding:[12,12],animate:false});
+    map.setMaxBounds(fallbackBounds.pad(0.18));
+    gameLayer=L.layerGroup().addTo(map);
 
     const boundarySources=[
       PA_BOUNDARY_URL,
@@ -334,31 +341,38 @@ async function initMap(){
         const response=await fetch(url,{cache:"force-cache"});
         if(!response.ok)throw new Error("Boundary service returned "+response.status);
         const data=await response.json();
-        paFeature=data.features?.find(feature=>{
+        const features=data.features||[];
+        paFeature=features.find(feature=>{
           const props=feature.properties||{};
           return String(props.STATE||props.State||props.STATE_ID||"").padStart(2,"0")==="42"||
             props.NAME==="Pennsylvania"||props.STATE_NAME==="Pennsylvania";
-        })||data.features?.[0]||null;
-        if(!paFeature?.geometry)throw new Error("No Pennsylvania boundary geometry in response");
+        })||null;
+        if(!paFeature?.geometry)throw new Error("Pennsylvania boundary was not identified in response");
         break;
-      }catch(error){lastBoundaryError=error;console.warn("Boundary source unavailable; trying backup:",url,error);}
+      }catch(error){
+        lastBoundaryError=error;
+        console.warn("Pennsylvania outline source unavailable:",url,error);
+        paFeature=null;
+      }
     }
-    if(!paFeature?.geometry){
-      console.error("Could not load Pennsylvania boundary from any source:",lastBoundaryError);
-      $("info").textContent="The Pennsylvania outline is temporarily unavailable. Please try again shortly.";
-      throw lastBoundaryError||new Error("No Pennsylvania boundary source available");
+    if(paFeature?.geometry){
+      paGeometry=paFeature.geometry;
+      paLayer=L.geoJSON(paFeature,{
+        interactive:false,
+        style:{color:"#ffffff",weight:3,opacity:1,fill:false}
+      }).addTo(map);
+      const bounds=paLayer.getBounds();
+      map.fitBounds(bounds,{padding:[12,12],animate:false});
+      map.setMaxBounds(bounds.pad(0.18));
+    }else{
+      // Keep the game playable without the outline; validation resumes when it is available.
+      paGeometry=null;
+      console.warn("Using Pennsylvania viewport fallback; state outline unavailable:",lastBoundaryError);
+      $("info").textContent="Map loaded. State outline is temporarily unavailable.";
     }
-    paGeometry=paFeature.geometry;
-    paLayer=L.geoJSON(paFeature,{
-      interactive:false,
-      style:{color:"#ffffff",weight:3,opacity:1,fill:false}
-    }).addTo(map);
-    const bounds=paLayer.getBounds();
-    map.fitBounds(bounds,{padding:[12,12],animate:false});
-    map.setMaxBounds(bounds.pad(0.18));
     map.on("click",e=>{
       if(done)return;
-      if(!pointInPA(e.latlng)){
+      if(paGeometry&&!pointInPA(e.latlng)){
         $("info").textContent="Keep your pin inside Pennsylvania.";
         return;
       }
@@ -369,7 +383,6 @@ async function initMap(){
       $("act").disabled=false;
       $("act").textContent="Confirm guess";
     });
-    gameLayer=L.layerGroup().addTo(map);
     requestAnimationFrame(()=>map.invalidateSize());
   })().catch(error=>{mapReady=null;throw error;});
   return mapReady;
